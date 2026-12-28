@@ -183,13 +183,13 @@ enum result edit_xml(slice xml,byte old_stream[64],byte new_stream[64],slice pre
     if (!q->transform) return RESOURCE;
     memcpy(q->transform,xml.p,xml.n);
     query catalog={.tree=true,.transform=q->transform,.capacity=65536};
-    if (e->directory || e->operation) {
+    if (e->operation) {
         catalog.data=locked_alloc(catalog.capacity);
         if (!catalog.data) {locked_free(q->transform); q->transform=NULL; return RESOURCE;}
     }
     span changed={0};
     query rekey={.transform=q->transform,.master_changed=&changed};
-    enum result r=entries(xml,old_stream,e->rekey ? &rekey : (e->directory || e->operation) ? &catalog : q);
+    enum result r=entries(xml,old_stream,e->rekey ? &rekey : (e->operation) ? &catalog : q);
     e->no_backup=q->no_backup;
     e->history_limit=q->history_limit;
     e->history_bytes=q->history_bytes;
@@ -224,7 +224,7 @@ enum result edit_xml(slice xml,byte old_stream[64],byte new_stream[64],slice pre
         if (!copy(&b,raw,0,changed.begin) || !literal(&b,"<MasterKeyChanged>") ||
             !timestamp(&b) || !literal(&b,"</MasterKeyChanged>") ||
             !copy(&b,raw,changed.end,raw.n)) {r=INVALID; goto done;}
-    } else if (e->directory || e->operation) {
+    } else if (e->operation) {
         r=organize_xml((slice){q->transform,xml.n},&catalog,e,&b.out);
         if (r!=OK) goto done;
     } else {

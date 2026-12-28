@@ -1,7 +1,5 @@
 static slice answer;
-EMSCRIPTEN_KEEPALIVE byte *data_pointer(void) { return answer.p; }
-EMSCRIPTEN_KEEPALIVE size_t data_size(void) { return answer.n; }
-EMSCRIPTEN_KEEPALIVE void release_answer(void) {
+static void release_answer(void) {
     locked_free(answer.p);
     answer=(slice){0};
 }
@@ -12,20 +10,20 @@ static bool active,staged;
 static vault_key next_key;
 static byte next_identity[32];
 
-EMSCRIPTEN_KEEPALIVE void discard_candidate(void) {
+static void discard_candidate(void) {
     staged=false;
     crypto_wipe(&next_key,sizeof next_key);
     crypto_wipe(next_identity,sizeof next_identity);
 }
-EMSCRIPTEN_KEEPALIVE void forget_database(void) {
+static void forget_database(void) {
     discard_candidate();
     active=false;
     crypto_wipe(&cached,sizeof cached);
     crypto_wipe(identity,sizeof identity);
     release_answer();
 }
-enum operation { LIST, TREE, GET, HISTORY, EDIT, RESTORE, REKEY, GENERATE, UNLOCK, CREATE, NEW_ENTRY, NEW_GROUP, RENAME, MOVE, RECYCLE, ADOPT, ADD_FIELD, REMOVE_FIELD, FETCH_FILE, ADD_FILE, DROP_FILE };
-EMSCRIPTEN_KEEPALIVE int process_database(unsigned op,byte *file,size_t n,byte *pw,size_t length,
+enum operation { GET, EDIT, RESTORE, REKEY, GENERATE, UNLOCK, CREATE, NEW_ENTRY, NEW_GROUP, RENAME, MOVE, RECYCLE, ADOPT, ADD_FIELD, REMOVE_FIELD, FETCH_FILE, ADD_FILE, DROP_FILE };
+static int process_database(unsigned op,byte *file,size_t n,byte *pw,size_t length,
         const char *uuid,const char *field,byte *value,size_t size,unsigned number) {
     release_answer();
     if (op==CREATE) {
@@ -36,23 +34,17 @@ EMSCRIPTEN_KEEPALIVE int process_database(unsigned op,byte *file,size_t n,byte *
     bool adopt=op==ADOPT;
     if (adopt && pw) return BAD_COMMAND;
     bool binary=op>=FETCH_FILE;
-#ifndef LK_TUI
-    if(binary)return BAD_COMMAND;
-#endif
-    bool reuse=!pw && (op==GET || op==HISTORY || op==FETCH_FILE || adopt);
+    bool reuse=!pw && (op==GET || op==FETCH_FILE || adopt);
     if (op>DROP_FILE || !file || (!pw && !reuse) || length>16384 || n>64u*1024*1024 || size>(op==ADD_FILE?64u*1024*1024:16384u) ||
         (size && !value)) return BAD_COMMAND;
     bool write=(op>=EDIT && op<=GENERATE) || (op>=NEW_ENTRY && op<=RECYCLE) || op==ADD_FIELD || op==REMOVE_FIELD || op==ADD_FILE || op==DROP_FILE;
     if (write) discard_candidate();
-    query q={.tree=op==TREE || op==UNLOCK || adopt,.catalog=op==UNLOCK || adopt,.capacity=65536};
+    query q={.tree=op==UNLOCK || adopt,.catalog=op==UNLOCK || adopt,.capacity=65536};
     q.binary=binary;
-#ifdef LK_TUI
-    q.list_binaries=q.catalog;
     // Only subsequent fields in the TUI's private, unpublished draft.
     if(op==EDIT&&number==1)q.no_backup=true;
-#endif
     edit_plan e={.binary=binary};
-    if (op>=GET && op!=REKEY && op!=UNLOCK && !adopt) {
+    if (op!=REKEY && op!=UNLOCK && !adopt) {
         if (!uuid || strlen(uuid)!=32 || strspn(uuid,"0123456789abcdefABCDEF")!=32) return BAD_COMMAND;
         q.uuid=uuid;
     }
@@ -60,7 +52,6 @@ EMSCRIPTEN_KEEPALIVE int process_database(unsigned op,byte *file,size_t n,byte *
         if (!field || !*field || strlen(field)>1024) return BAD_COMMAND;
         q.field=field;
     }
-    if (op==GET) q.preview=number;
     if (op==RESTORE && !number) return BAD_COMMAND;
     if (op==REKEY && (!size || (length==size && !memcmp(pw,value,size)))) return BAD_COMMAND;
     if (write) {
@@ -76,9 +67,7 @@ EMSCRIPTEN_KEEPALIVE int process_database(unsigned op,byte *file,size_t n,byte *
         }
         e.rekey=op==REKEY;
         e.ordinal=op==RESTORE ? number : 0;
-#ifdef LK_TUI
         e.record_restore=op==RESTORE;
-#endif
         e.replacement=(slice){value,size};
     }
     q.data=locked_alloc(q.capacity);

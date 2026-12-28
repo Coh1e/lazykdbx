@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Coh1e/lazykdbx/releases/tag/v0.1.0">下载 v0.1.0 预览版</a> ·
+  <a href="https://github.com/Coh1e/lazykdbx/releases/tag/v0.2.0">下载 v0.2.0 预览版</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="docs/terminal.md#快捷键">快捷键</a> ·
   <a href="docs/terminal.md#从源码构建">从源码构建</a>
@@ -23,10 +23,10 @@ lazykdbx 用 C 编写，直接读写 KDBX 4.0 / 4.1 文件，无需挂载或管�
 
 | 平台 | 下载 | 打开已有库 |
 | --- | --- | --- |
-| Windows x64 | [ZIP](https://github.com/Coh1e/lazykdbx/releases/download/v0.1.0/lazykdbx-0.1.0-windows-x86_64.zip) | `.\lazykdbx.exe .\demo.kdbx` |
-| Linux x86-64 | [tar.gz](https://github.com/Coh1e/lazykdbx/releases/download/v0.1.0/lazykdbx-0.1.0-linux-x86_64.tar.gz) | `./lazykdbx ./demo.kdbx` |
+| Windows x64 | [ZIP](https://github.com/Coh1e/lazykdbx/releases/download/v0.2.0/lazykdbx-0.2.0-windows-x86_64.zip) | `.\lazykdbx.exe .\demo.kdbx` |
+| Linux x86-64 | [tar.gz](https://github.com/Coh1e/lazykdbx/releases/download/v0.2.0/lazykdbx-0.2.0-linux-x86_64.tar.gz) | `./lazykdbx ./demo.kdbx` |
 
-[SHA-256 校验值](https://github.com/Coh1e/lazykdbx/releases/download/v0.1.0/SHA256SUMS) · Linux 预编译版依赖 glibc 和 libX11，剪贴板需要 X11 或 XWayland。
+[SHA-256 校验值](https://github.com/Coh1e/lazykdbx/releases/download/v0.2.0/SHA256SUMS) · Linux 预编译版依赖 glibc 和 libX11，剪贴板需要 X11 或 XWayland。
 
 第一次试用可以新建一个库。Windows 下运行 `.\lazykdbx.exe init demo.kdbx`，Linux 下运行 `./lazykdbx init demo.kdbx`。设置主密码后，按 <kbd>a</kbd> 创建条目，输入标题并回车，再按 <kbd>E</kbd> 填写账号信息。
 
@@ -70,4 +70,4 @@ lazykdbx 用 C 编写，直接读写 KDBX 4.0 / 4.1 文件，无需挂载或管�
 - 复制后约 15 秒尝试清理剪贴板。系统剪贴板历史或其他应用可能保留副本。
 - 覆盖保存时会在原文件旁保留加密备份。避免多个程序同时写入同一库，遇到外部修改可按 <kbd>S</kbd> 另存。
 
-[终端使用指南](docs/terminal.md) · [Windows 命令行参考](docs/windows-cli.md) · [验证记录](docs/experiments.md)
+[终端使用指南](docs/terminal.md) · [构建与测试](docs/terminal.md#从源码构建)

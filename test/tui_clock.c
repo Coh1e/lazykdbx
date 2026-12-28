@@ -27,7 +27,7 @@ int main(void){
     assert(unlock_ui());
     assert(change_entry(NEW_ENTRY,group()->id,NULL,"sample",0));
     assert(dirty());
-    char folder[]="build/tui-crash-XXXXXX";
+    char folder[]="tui-crash-XXXXXX";
     assert(mkdtemp(folder));
     char dst[128];
     snprintf(dst,sizeof dst,"%s/test.kdbx",folder);

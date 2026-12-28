@@ -11,7 +11,6 @@ enum {LEFT=256,UP,RIGHT,DOWN,STOP,RESIZE};
 #else
 #include "posix.inc"
 #endif
-#define EMSCRIPTEN_KEEPALIVE
 #include "../database.inc"
 #include "storage.inc"
 

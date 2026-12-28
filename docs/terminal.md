@@ -8,15 +8,36 @@
 
 ## 从源码构建
 
-Windows 需要 PowerShell 7、MinGW-w64 GCC、CMake 和 Ninja。在仓库根目录运行以下命令。
+需要 CMake 3.20+ 和 C11 编译器。Windows 使用 MinGW-w64 GCC 和 Ninja，Linux 使用 GCC 或 Clang，macOS 可用 Apple Clang。已在 Windows 和 WSL Linux 上用合成库测试，macOS 尚未验收。
 
-```powershell
-./build.ps1
-./build/cli/lazykdbx.exe init demo.kdbx
-./build/cli/lazykdbx.exe demo.kdbx
+在仓库根目录配置构建目录，按平台选择一条命令。
+
+Windows
+
+```console
+cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release
 ```
 
-Linux 和 macOS 需要 C11 编译器、CMake 3.20+、curl、tar 和 sha256sum 或 shasum。用 `sh build.sh` 下载并校验依赖，生成 `build/linux/lazykdbx` 或 `build/darwin/lazykdbx`。用法为 `lazykdbx init NEW_FILE` 和 `lazykdbx FILE`。Linux 构建时找到 X11 开发库才支持剪贴板，运行需 X11 或 XWayland。
+Linux / macOS
+
+```console
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+然后编译并运行 CTest。
+
+```console
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+生成的程序是 Windows 下的 `build/lazykdbx.exe` 或 Linux、macOS 下的 `build/lazykdbx`。用 `lazykdbx init demo.kdbx` 新建库，`lazykdbx demo.kdbx` 打开库。只构建客户端可在配置时加 `-DBUILD_TESTING=OFF`。安装到指定目录可运行 `cmake --install build --prefix <目录>`。
+
+### 依赖和测试
+
+- CMake 首次配置时下载并核对 [固定版本及 SHA-256](../cmake/Dependencies.cmake)。默认缓存是构建目录下的 `downloads`。离线构建时将对应平台的缓存复制到本地，配置时加 `-DLAZYKDBX_CACHE=<缓存目录>`。Windows 上遇到 CMake 证书库兼容问题时会尝试系统 curl。
+- Windows 用 ConPTY 驱动真实终端程序。Linux 和 macOS 的 C 测试覆盖空闲锁定、草稿恢复、历史、撤销和中断保存。找到 Python 3 时，CTest 还会运行伪终端交互测试。
+- Linux 需要 X11 开发库才能编入剪贴板支持，运行时需要 X11 或 XWayland。找到 Python 3、X11、xvfb-run 和 xauth 时，会在独立的虚拟显示器中测试剪贴板清理。
 
 ## 快捷键
 

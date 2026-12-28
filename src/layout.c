@@ -1,8 +1,5 @@
 #define _WIN32_WINNT 0x0a00
 #include "layout.h"
-#ifdef _WIN32
-#include "win32/share.h"
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -11,13 +8,13 @@ static unsigned hash_id(const char *id) {
     for (int i=0;i<32;i++) h=h*33+(unsigned char)id[i];
     return h%4096;
 }
-node *layout_lookup(model *m,const char *id) {
+static node *layout_lookup(model *m,const char *id) {
     for (node *p=m->hash[hash_id(id)];p;p=p->bucket)
         if (!memcmp(id,p->id,32)) return p;
     return NULL;
 }
 
-node *layout_add(model *m,const char *id,bool group) {
+static node *layout_add(model *m,const char *id,bool group) {
     if (++m->count>65536 || layout_lookup(m,id)) return NULL;
     node *p=calloc(1,sizeof *p);
     if (!p) return NULL;
@@ -67,11 +64,6 @@ static void XMLCALL start(void *ctx,const char *tag,const char **attrs) {
         }
         node *child=layout_add(m,(char *)line+1,group);
         if (!child) {reject(m);return;}
-#ifdef _WIN32
-        if (!index_component(child->expected,line,(size_t)(end-line))) {
-            reject(m); return;
-        }
-#endif
         if (p) {
             if (!p->children.begin) p->children.begin=at;
             else if (!whitespace(m->xml,p->children.end,at)) { reject(m); return; }
@@ -421,7 +413,7 @@ static enum result modify_layout(model *m,const edit_plan *plan) {
     return OK;
 }
 
-static enum result organize_once(slice xml,query *catalog,const edit_plan *plan,slice *result) {
+enum result organize_xml(slice xml,query *catalog,const edit_plan *plan,slice *result) {
     model m={.version41=plan->version41,.xml=xml,.lines={catalog->data,catalog->used}};
     XML_Memory_Handling_Suite mem={locked_alloc,locked_resize,locked_free};
     m.parser=XML_ParserCreate_MM("UTF-8",&mem,NULL);
@@ -432,18 +424,8 @@ static enum result organize_once(slice xml,query *catalog,const edit_plan *plan,
     bool parsed=XML_Parse(m.parser,(char *)xml.p,xml.n,1)==XML_STATUS_OK;
     XML_ParserFree(m.parser);
     enum result r=INVALID;
-#ifdef _WIN32
-    WCHAR *dir=calloc(32768,sizeof *dir);
-    if (!dir) goto done;
-#endif
     if (!parsed || m.failed || !m.root || m.lines.n) goto done;
-    if (plan->directory) {
-#ifdef _WIN32
-        r=scan_layout(&m,plan,dir);
-#else
-        r=UNSUPPORTED;
-#endif
-    } else r=modify_layout(&m,plan);
+    r=modify_layout(&m,plan);
     if (r!=OK) goto done;
     r=CHANGED;
     for (node *p=m.root;p;p=p->all) {
@@ -469,52 +451,16 @@ static enum result organize_once(slice xml,query *catalog,const edit_plan *plan,
     r=UNSUPPORTED;
     if (!prefix_xml(&m) || !write_node(&m,m.root) ||
         !copy_range(&m,m.root->edit.entry.end,xml.n)) goto done;
-#ifdef _WIN32
-    if (plan->directory && (r=stage_markers(&m,plan->watch))!=OK) goto done;
-#endif
     *result=m.out;
     m.out.p=NULL;
     r=OK;
 done:
-#ifdef _WIN32
-    free(dir);
-#endif
     locked_free(m.out.p);
     while (m.root) {
         node *p=m.root;
         m.root=p->all;
-#ifdef _WIN32
-        if (p->hold && p->hold!=INVALID_HANDLE_VALUE) CloseHandle(p->hold);
-        free(p->public_leaf);
-        free(p->alternate_path);
-#endif
         free(p->label);
         free(p);
     }
     return r;
-}
-
-enum result organize_xml(slice xml,query *catalog,const edit_plan *plan,slice *result) {
-#ifdef _WIN32
-    if (plan->interactive_sync && plan->directory && plan->watch) {
-        layout_watch *watch=plan->watch;
-        edit_plan attempt=*plan;
-        for (;;) {
-            attempt.preferences=watch->answers;
-            attempt.preference_count=watch->answered;
-            size_t previous=watch->count;
-            enum result r=organize_once(xml,catalog,&attempt,result);
-            if (r!=CHANGED || watch->answered==attempt.preference_count) return r;
-            if (WaitForSingleObject(watch->changes,0)!=WAIT_TIMEOUT) return CHANGED;
-            /* Keep this pass pinned through the next scan, without retaining
-               a second copy of every handle for every prior answer. */
-            if (previous) {
-                for (size_t i=0;i<previous;i++) CloseHandle(watch->pins[i]);
-                watch->count-=previous;
-                memmove(watch->pins,watch->pins+previous,watch->count*sizeof *watch->pins);
-            }
-        }
-    }
-#endif
-    return organize_once(xml,catalog,plan,result);
 }

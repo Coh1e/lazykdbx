@@ -322,7 +322,13 @@ done:
     discard_versions(0);free(db.path);locked_free(master);locked_free(v);
     crypto_wipe(&db,sizeof db);return rc;
 }
-#ifndef _WIN32
+#ifdef _WIN32
+int wmain(int argc,wchar_t **argv){
+    if(argc==2)return tui_main(argv[1],false);
+    if(argc==3&&!wcscmp(argv[1],L"init"))return tui_main(argv[2],true);
+    fwprintf(stderr,L"Usage: lazykdbx [init] FILE\n");return 64;
+}
+#else
 int main(int argc,char **argv){
     if(argc==2)return tui_main(argv[1],false);
     if(argc==3&&!strcmp(argv[1],"init"))return tui_main(argv[2],true);

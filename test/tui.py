@@ -3,7 +3,7 @@ import signal, struct, fcntl
 import os, pty, select, subprocess, sys, time, tempfile, termios, pathlib, re
 
 exe = os.path.abspath(sys.argv[1])
-folder = pathlib.Path(tempfile.mkdtemp(prefix='tui-', dir='build')).absolute()
+folder = pathlib.Path(tempfile.mkdtemp(prefix='tui-', dir='.')).absolute()
 path = folder/'vault.kdbx'
 transcript = bytearray()
 

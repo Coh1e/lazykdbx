@@ -62,7 +62,7 @@ static void XMLCALL begin(void *ctx,const char *name,const char **attrs) {
     edit_plan *edit=r->q->edit;
     if (r->history && r->depth==r->history+1 && !strcmp(name,"Entry")) {
         r->version++;
-        if ((r->q->revision || r->q->preview==r->version) && r->entry && r->history==r->entry+1 &&
+        if (r->q->revision && r->entry && r->history==r->entry+1 &&
             !_stricmp(r->uuid,r->q->uuid)) {
             r->preview_depth=r->depth;
             r->preview_uuid=false;
@@ -99,9 +99,9 @@ static void XMLCALL begin(void *ctx,const char *name,const char **attrs) {
             r->restore_key=false;
         }
     }
-    unsigned owner=(r->q->preview || r->preview_depth) ? r->preview_depth : r->entry;
+    unsigned owner=r->preview_depth ? r->preview_depth : r->entry;
     if (owner && r->depth==owner+1 && (!strcmp(name,"String") ||
-        ((r->q->binary || r->q->list_binaries || r->q->revision) && !strcmp(name,"Binary")))) {
+        ((r->q->binary || r->q->catalog || r->q->revision) && !strcmp(name,"Binary")))) {
         r->binary=!strcmp(name,"Binary");
         r->has_ref=false;
         r->pair=r->depth;
@@ -170,7 +170,7 @@ static void emit(reader *r,byte *p,size_t n) {
 
 static void binary_value(reader *r) {
     query *q=r->q;
-    if (q->list_binaries && !strpbrk(r->key,"\r\n\t")) {
+    if (q->catalog && !strpbrk(r->key,"\r\n\t")) {
         emit(r,(byte*)"B",1);
         emit(r,(byte*)r->key,strlen(r->key));
         emit(r,(byte*)"\n",1);
@@ -460,7 +460,6 @@ static void XMLCALL end(void *ctx,const char *name) {
 }
 
 enum result entries(slice xml,byte stream[64],query *q) {
-    if (q->preview && (!q->uuid || !q->field || q->edit || q->tree)) return BAD_COMMAND;
     reader *r=locked_alloc(sizeof *r);
     if (!r) return RESOURCE;
     r->q=q;
@@ -476,19 +475,7 @@ enum result entries(slice xml,byte stream[64],query *q) {
         XML_SetStartDoctypeDeclHandler(r->parser,reject_dtd);
         XML_SetElementHandler(r->parser,begin,end);
         XML_SetCharacterDataHandler(r->parser,chars);
-        size_t offset=0;
-        enum XML_Status status;
-        do {
-            size_t n=xml.n-offset;
-            if (q->still_active && n>65536) n=65536;
-            status=XML_Parse(r->parser,(char *)xml.p+offset,(int)n,offset+n==xml.n);
-            offset+=n;
-#ifdef LK_TEST_READ_PAUSE
-            test_progress("XML",offset);
-#endif
-        } while (status==XML_STATUS_OK && offset<xml.n && active_query(q));
-        if (!active_query(q)) result=EXPIRED;
-        else if (status!=XML_STATUS_OK)
+        if (XML_Parse(r->parser,(char *)xml.p,(int)xml.n,1)!=XML_STATUS_OK)
             result=r->error ? r->error : INVALID;
         else if (q->edit && q->edit->add_field)
             result=!q->matches && q->edit->found==1 ? OK : NOT_FOUND;

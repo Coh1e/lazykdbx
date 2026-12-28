@@ -1,0 +1,70 @@
+# Only verified downloads are used. The cache may also be populated offline.
+set(LAZYKDBX_CACHE "${CMAKE_BINARY_DIR}/downloads" CACHE PATH "Pinned source archives")
+get_filename_component(LAZYKDBX_CACHE "${LAZYKDBX_CACHE}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+set(deps "${CMAKE_BINARY_DIR}/_deps")
+file(MAKE_DIRECTORY "${LAZYKDBX_CACHE}" "${deps}")
+
+function(source_file name url sha)
+  set(path "${LAZYKDBX_CACHE}/${name}")
+  if(NOT EXISTS "${path}")
+    message(STATUS "Fetching ${name}")
+    file(DOWNLOAD "${url}" "${path}.part" TLS_VERIFY ON STATUS status TIMEOUT 120)
+    list(GET status 0 result)
+    if(CMAKE_HOST_WIN32 AND result EQUAL 60)
+      # Some CMake distributions do not see the Windows trust store.
+      find_program(SYSTEM_CURL curl.exe REQUIRED)
+      execute_process(COMMAND "${SYSTEM_CURL}" --fail --silent --show-error
+        --location --proto =https --max-time 120 --output "${path}.part" "${url}"
+        RESULT_VARIABLE result ERROR_VARIABLE status)
+    endif()
+    if(NOT result STREQUAL "0")
+      message(FATAL_ERROR "Download failed for ${name}: ${status}")
+    endif()
+    file(SHA256 "${path}.part" downloaded)
+    if(NOT downloaded STREQUAL sha)
+      message(FATAL_ERROR "Downloaded content does not match the pinned SHA256 for ${name}")
+    endif()
+    file(RENAME "${path}.part" "${path}")
+  endif()
+  file(SHA256 "${path}" actual)
+  if(NOT actual STREQUAL sha)
+    message(FATAL_ERROR "SHA256 mismatch: ${path}")
+  endif()
+  if(ARGC GREATER 3)
+    if(NOT EXISTS "${deps}/${ARGV3}" OR NOT EXISTS "${deps}/${sha}.stamp")
+      file(ARCHIVE_EXTRACT INPUT "${path}" DESTINATION "${deps}")
+      file(TOUCH "${deps}/${sha}.stamp")
+    endif()
+  else()
+    configure_file("${path}" "${deps}/${name}" COPYONLY)
+  endif()
+endfunction()
+
+source_file(monocypher.c https://raw.githubusercontent.com/LoupVaillant/Monocypher/4.0.2/src/monocypher.c
+  02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d)
+source_file(monocypher.h https://raw.githubusercontent.com/LoupVaillant/Monocypher/4.0.2/src/monocypher.h
+  fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3)
+source_file(z.tar.gz https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.2
+  b99a0b86c0ba9360ec7e78c4f1e43b1cbdf1e6936c8fa0f6835c0cd694a495a1 zlib-1.3.2)
+source_file(xml.tar.gz https://codeload.github.com/libexpat/libexpat/tar.gz/refs/tags/R_2_8_1
+  c999c8e5a345c70c7ebc2e1bcf5f156f98d363243f594660582691da0f423504 libexpat-R_2_8_1/expat)
+if(NOT WIN32)
+  source_file(bearssl-0.6.tar.gz https://www.bearssl.org/bearssl-0.6.tar.gz
+    6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14 bearssl-0.6)
+endif()
+
+foreach(flag SHARED_LIBS BUILD_TOOLS BUILD_TESTS BUILD_DOCS BUILD_EXAMPLES)
+  set(EXPAT_${flag} OFF CACHE BOOL "")
+endforeach()
+add_subdirectory("${deps}/libexpat-R_2_8_1/expat" expat EXCLUDE_FROM_ALL)
+set(z "${deps}/zlib-1.3.2")
+add_library(codecs STATIC ${deps}/monocypher.c ${z}/inflate.c ${z}/inftrees.c
+    ${z}/inffast.c ${z}/zutil.c ${z}/crc32.c ${z}/adler32.c ${z}/deflate.c ${z}/trees.c)
+target_include_directories(codecs PUBLIC ${z} ${deps})
+if(NOT WIN32)
+  set(br "${deps}/bearssl-0.6")
+  foreach(unit hash/sha2small hash/sha2big mac/hmac codec/enc32be codec/enc64be codec/dec32be codec/dec64be codec/enc32le codec/dec32le symcipher/aes_ct symcipher/aes_ct_dec symcipher/aes_ct_enc symcipher/aes_ct_cbcenc symcipher/aes_ct_cbcdec)
+    target_sources(codecs PRIVATE "${br}/src/${unit}.c")
+  endforeach()
+  target_include_directories(codecs PUBLIC "${br}/inc" PRIVATE "${br}/src")
+endif()

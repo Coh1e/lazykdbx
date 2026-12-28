@@ -1,16 +1,4 @@
 #include <bearssl.h>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-typedef uint32_t ULONG;
-
-EM_JS(int, fill_random, (unsigned char *p, unsigned n), {
-    try {
-        globalThis.crypto.getRandomValues(HEAPU8.subarray(p,p+n));
-        return 1;
-    } catch (_) { return 0; }
-});
-
-#else
 #include <unistd.h>
 typedef uint32_t ULONG;
 static int fill_random(byte *p,unsigned n) {
@@ -21,7 +9,6 @@ static int fill_random(byte *p,unsigned n) {
     }
     return 1;
 }
-#endif
 static bool random_bytes(slice dst) {
     return fill_random(dst.p,dst.n)!=0;
 }

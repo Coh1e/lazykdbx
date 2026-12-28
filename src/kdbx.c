@@ -6,10 +6,10 @@
 #ifdef _WIN32
 #include "win32/crypto.h"
 #else
-#include "wasm/crypto.h"
+#include "posix/crypto.h"
 #endif
 
-// Windows x64 and WASM are little endian. memcpy tolerates unaligned file fields.
+// Supported targets are little endian. memcpy tolerates unaligned file fields.
 static uint32_t u32(const byte *p) { uint32_t v; memcpy(&v,p,4); return v; }
 static uint64_t u64(const byte *p) { uint64_t v; memcpy(&v,p,8); return v; }
 static byte *take(slice *s, size_t n) {
@@ -152,32 +152,17 @@ static enum result unpack(slice plain, keys *k, query *q) {
                 .zalloc=zalloc_locked,.zfree=zfree_locked};
     enum result result=RESOURCE;
     if (inflateInit2(&z,31)==Z_OK) {
-        int status;
-        do {
-            z.avail_out=len-z.total_out;
-            bool final=!q->still_active || z.avail_out<=65536;
-            if (!final) z.avail_out=65536;
-            status=inflate(&z,final?Z_FINISH:Z_NO_FLUSH);
-#ifdef LK_TEST_READ_PAUSE
-            test_progress("INFLATE",z.total_out);
-#endif
-            if (final || !active_query(q)) break;
-        } while (status==Z_OK);
+        int status=inflate(&z,Z_FINISH);
         bool ok=status==Z_STREAM_END && !z.avail_in && z.total_out==len;
         inflateEnd(&z);
-        result=!active_query(q) ? EXPIRED : ok ? inner((slice){buf,len},k,q) : INVALID;
+        result=ok ? inner((slice){buf,len},k,q) : INVALID;
     }
     locked_free(buf);
     return result;
 }
 
-static enum result authenticate(keys *k, slice password, slice seed, slice dict,bool refresh,bool consume) {
+static enum result authenticate(keys *k, slice password, slice seed, slice dict,bool refresh) {
     bool ok=digest(k->raw,32,NULL,password.p,password.n,NULL,0);
-    if (consume && password.n) crypto_wipe(password.p,password.n);
-#ifdef LK_TEST_CLOCK
-    extern void test_auth_erased(const volatile byte *,size_t,bool);
-    if (consume) test_auth_erased(password.p,password.n,true);
-#endif
     ok=ok && digest(k->composite,32,NULL,k->raw,32,NULL,0);
     crypto_wipe(k->raw,sizeof k->raw);
     if (!ok) return RESOURCE;
@@ -214,7 +199,7 @@ static enum result encode(keys *k,edit_plan *e,slice header,slice *fields,
                           slice password,bool chacha) {
     if (u32(fields[3].p) && compress_plain(e)!=OK) return RESOURCE;
     if (!random_bytes(fields[4]) || !random_bytes(fields[7])) return RESOURCE;
-    enum result r=authenticate(k,password,fields[4],fields[11],true,false);
+    enum result r=authenticate(k,password,fields[4],fields[11],true);
     if (r!=OK) return r;
     // BCrypt updates the CBC IV in place. Keep the fresh header IV intact.
     byte iv[16]={0};
@@ -276,22 +261,15 @@ static enum result decode(slice file, const slice *password, keys *k, query *q) 
     byte *hash=take(&file,64);
     if (!hash || !digest(k->tag,32,NULL,start,header.n,NULL,0) ||
         crypto_verify32(k->tag,hash)) return INVALID;
-    if (!active_query(q)) return EXPIRED;
     if (password) {
-        enum result result=authenticate(k,*password,fields[4],fields[11],false,q->consume_auth_input);
+        enum result result=authenticate(k,*password,fields[4],fields[11],false);
         if (result!=OK) return result;
     }
-#ifdef LK_TEST_READ_PAUSE
-    extern void test_decode_pause(bool initial);
-    test_decode_pause(password!=NULL);
-#endif
-    if (!active_query(q)) return EXPIRED;
     if (!verify(k,UINT64_MAX,hash+32,header)) return AUTH;
 
     byte *payload=file.p;
     ULONG length=0;
     for (uint64_t i=0;;++i) {
-        if (!active_query(q)) return EXPIRED;
         byte *tag=take(&file,36);
         if (!tag || i>65536) return INVALID;
         uint32_t n=u32(tag+32);
@@ -302,26 +280,12 @@ static enum result decode(slice file, const slice *password, keys *k, query *q) 
         length+=n;
     }
     if (file.n || !length) return INVALID;
-    if (!active_query(q)) return EXPIRED;
-#ifdef LK_TEST_READ_PAUSE
-    extern void test_decode_payload(void);
-    test_decode_payload();
-#endif
     if (chacha)
         crypto_chacha20_ietf(payload,payload,length,k->vault->cipher,fields[7].p,0);
     else if (length%16 || !aes(k->vault->cipher,fields[7].p,payload,&length,0,false)) return INVALID;
-    if (!password && q->consume_auth_input) {
-        crypto_wipe(k->vault,sizeof *k->vault);
-#ifdef LK_TEST_CLOCK
-        extern void test_auth_erased(const volatile byte *,size_t,bool);
-        test_auth_erased((const volatile byte *)k->vault,sizeof *k->vault,false);
-#endif
-    }
-    if (!active_query(q)) return EXPIRED;
     if (q->edit) q->edit->version41=u32(start+8)==0x40001;
     slice plain={payload,length};
     enum result r=u32(fields[3].p) ? unpack(plain,k,q) : inner(plain,k,q);
-    if (!active_query(q)) return EXPIRED;
     if (r!=OK || !q->edit) return r;
     if (!password) return AUTH;
     return encode(k,q->edit,header,fields,q->edit->rekey ? q->edit->replacement : *password,chacha);
@@ -332,7 +296,6 @@ bool vault_digest(slice file, byte hash[32]) {
 }
 
 enum result read_kdbx(slice file, const slice *password, vault_key *key, query *q) {
-    if (q->consume_auth_input && q->edit) return BAD_COMMAND;
     if (file.n>64*1024*1024 || (password && password->n>65536)) return RESOURCE;
     keys *k=locked_alloc(sizeof *k);
     if (!k) return RESOURCE;
